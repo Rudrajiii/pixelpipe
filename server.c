@@ -8,6 +8,9 @@
 
 int main(){
 
+    // we will follow this pipeline for server.c
+    // socket -> bind -> listen -> accept -> recv and send -> close
+
     int server_fd , client_fd;
 
     struct sockaddr_in server_addr;
