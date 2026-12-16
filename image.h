@@ -5,7 +5,8 @@
 int convert_to_grayscale(
     const unsigned char *image_data,
     size_t image_size,
-    const char *output_path
+    unsigned char **output_data,
+    size_t *output_size
 );
 
 #endif

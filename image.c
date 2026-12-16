@@ -1,6 +1,8 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <limits.h>
+#include <string.h>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb/stb_image.h>
@@ -12,18 +14,67 @@
 
 #define MAX_IMAGE_PIXELS 20000000
 
+
+// for storing dynamically growing png buffer
+typedef struct {
+    unsigned char *data;
+    size_t size;
+    int failed;
+} MemoryBuffer;
+
+static void write_to_memory(
+    void *context,
+    void *data,
+    int size
+){
+    MemoryBuffer *output = (MemoryBuffer *)context;
+
+    if(size <= 0 || output->failed){
+
+        return;
+    }
+
+    // make sure size doesn't overflow
+    if((size_t)size > SIZE_MAX - output->size) {
+        output-> failed = 1;
+        return;
+    }
+
+    size_t new_size = output->size + (size_t)size;
+    unsigned char *new_data = realloc(output->data, new_size);
+
+
+    if(new_data == NULL){
+        output->failed = 1;
+        return;
+    }
+
+    output->data = new_data;
+    memcpy(output->data + output->size, data, (size_t)size);
+
+    output->size = new_size;
+
+
+}
+
 int convert_to_grayscale(
     const unsigned char *image_data,
     size_t image_size,
-    const char *output_path
+    unsigned char **output_data,
+    size_t *output_size
 ){
 
     // stb_image accepts input size as int so check...
-    if(image_data == NULL || output_path == NULL ||
-       image_size == 0 || image_size > INT_MAX){
+    if(image_data == NULL || output_data == NULL ||
+       output_size == NULL || image_size == 0 ||
+       image_size > INT_MAX){
             fprintf(stderr , "invalid image...\n");
             return -1;
        }
+
+
+    *output_data = NULL;
+    *output_size = 0;
 
     int w , h , original_channels;
 
@@ -81,9 +132,20 @@ int convert_to_grayscale(
 
     printf("grayscale processing done...\n");
 
-    // now encode the rgb pixels into a png image...
-    int result = stbi_write_png(
-        output_path,
+
+    // initialize the output buffer
+    MemoryBuffer output = {
+        .data = NULL,
+        .size = 0,
+        .failed = 0
+    };
+
+
+
+    // now encode the rgb pixels into a png data in memory...
+    int result = stbi_write_png_to_func(
+        write_to_memory,
+        &output,
         w,
         h,
         3,
@@ -93,12 +155,17 @@ int convert_to_grayscale(
 
     stbi_image_free(pixels);
 
-    if(result == 0){
+    if(result == 0 || output.failed || output.size == 0){
         fprintf(stderr , "failed to write image\n");
+        free(output.data);
         return -1;
     }
 
-    printf("image processing completed...\n");
+
+    *output_data = output.data;
+    *output_size = output.size;
+
+    printf("png ecoded done...%zu bytes\n" , *output_size);
     return 0;
 
 
