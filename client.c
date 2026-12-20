@@ -3,7 +3,7 @@
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
-
+#include <stdint.h>
 #include "net.h"
 
 #define PORT 8090
@@ -109,6 +109,65 @@ int main(int argc , char *argv[]){
     }
     
     printf("file transfered...\n");
+
+
+    buffer = NULL;
+
+    uint32_t response_network_size;
+    
+
+    // 1. recv processed image size
+    // 2. recv processed image bytes
+    if(recv_all(sock_fd , &response_network_size , sizeof(response_network_size)) < 0){
+        perror("failed to receive response header..,\n");
+        goto cleanup;
+    }
+
+    uint32_t response_size = ntohl(response_network_size);
+    printf("processed image size: %u bytes\n", response_size);
+
+    //validating response size...
+    if(response_size == 0 || response_size > MAX_FILE_SIZE){
+        printf("invalid processed image size...\n");
+        goto cleanup;
+    }
+
+
+    // allocate memory for processed image
+    unsigned char *processed_image = malloc(response_size);
+
+    if(processed_image == NULL){
+        perror("mem allocation failed...\n");
+        goto cleanup;
+    }
+
+    if (recv_all(sock_fd , processed_image , response_size) < 0) {
+        perror("failed to receive processed image...\n");
+        free(processed_image);
+        goto cleanup;
+    }
+
+    FILE *output = fopen("output/grayscale_prod_img.jpg" , "wb");
+
+    if (output == NULL) {
+        perror("failed to create output image...\n");
+        free(processed_image);
+        goto cleanup;
+    }
+
+    size_t bytes_written = fwrite(
+        processed_image, 1, response_size, output
+    );
+
+    fclose(output);
+    free(processed_image);
+
+    if (bytes_written != response_size) {
+        printf("failed to write complete output image...\n");
+        goto cleanup;
+    }
+
+    printf("grayscale image received and saved successfully!\n");
 
     cleanup:
         free(buffer);

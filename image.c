@@ -18,29 +18,29 @@
 // for storing dynamically growing png buffer
 typedef struct {
     unsigned char *data;
-    size_t size;
+    size_t current_buffer_size; // current buffer size
     int failed;
 } MemoryBuffer;
 
 static void write_to_memory(
     void *context,
-    void *data,
-    int size
+    void *data_chunk,
+    int chunk_size // incoming chunk size
 ){
     MemoryBuffer *output = (MemoryBuffer *)context;
 
-    if(size <= 0 || output->failed){
+    if(chunk_size <= 0 || output->failed){
 
         return;
     }
 
     // make sure size doesn't overflow
-    if((size_t)size > SIZE_MAX - output->size) {
+    if((size_t)chunk_size > SIZE_MAX - output->current_buffer_size) {
         output-> failed = 1;
         return;
     }
 
-    size_t new_size = output->size + (size_t)size;
+    size_t new_size = output->current_buffer_size + (size_t)chunk_size;
     unsigned char *new_data = realloc(output->data, new_size);
 
 
@@ -50,9 +50,9 @@ static void write_to_memory(
     }
 
     output->data = new_data;
-    memcpy(output->data + output->size, data, (size_t)size);
+    memcpy(output->data + output->current_buffer_size, data_chunk, (size_t)chunk_size);
 
-    output->size = new_size;
+    output->current_buffer_size = new_size;
 
 
 }
@@ -79,7 +79,7 @@ int convert_to_grayscale(
     int w , h , original_channels;
 
     // decode the image bytes into rgb pixels
-    // always free this from mem in error / at end
+    // always free this from mem in error / at prog end
     unsigned char *pixels = stbi_load_from_memory(
         image_data,
         (int)image_size,
@@ -119,6 +119,7 @@ int convert_to_grayscale(
         unsigned char b = pixels[index + 2];
 
         // gray -> 0.299R + 0.587G + 0.114B
+        // + 500 for getting the ceil value
         unsigned char gray = (unsigned char)(
             (299 * r + 587 * g + 114 * b + 500) / 1000 
         );
@@ -134,16 +135,19 @@ int convert_to_grayscale(
 
 
     // initialize the output buffer
+    // will be passing this as context
+    // and our caller function will receive 
+    // this context as func parameter
     MemoryBuffer output = {
         .data = NULL,
-        .size = 0,
+        .current_buffer_size = 0,
         .failed = 0
     };
 
 
 
     // now encode the rgb pixels into a png data in memory...
-    int result = stbi_write_png_to_func(
+    int result = stbi_write_jpg_to_func(
         write_to_memory,
         &output,
         w,
@@ -153,9 +157,10 @@ int convert_to_grayscale(
         w * 3
     );
 
+
     stbi_image_free(pixels);
 
-    if(result == 0 || output.failed || output.size == 0){
+    if(result == 0 || output.failed || output.current_buffer_size == 0){
         fprintf(stderr , "failed to write image\n");
         free(output.data);
         return -1;
@@ -163,7 +168,7 @@ int convert_to_grayscale(
 
 
     *output_data = output.data;
-    *output_size = output.size;
+    *output_size = output.current_buffer_size;
 
     printf("png ecoded done...%zu bytes\n" , *output_size);
     return 0;

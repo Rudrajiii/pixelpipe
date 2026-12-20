@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include "net.h"
+#include "image.h"
 
 #define PORT 8090
 #define MAX_FILE_SIZE (10 * 1024 * 1024)
@@ -14,7 +15,7 @@ int main(){
 
     // we will follow this pipeline for server.c
     // socket -> bind -> listen -> accept -> recv and send -> close
-
+    int status;
     int server_fd , client_fd;
 
     struct sockaddr_in server_addr;
@@ -67,6 +68,7 @@ int main(){
 
     if(recv_all(client_fd , &network_size , sizeof(network_size)) < 0){
         perror("failed to receive file size\n");
+        status = 1;
         goto cleanup;
     }
 
@@ -76,53 +78,113 @@ int main(){
     // validate the size
     if(file_size == 0 || file_size > MAX_FILE_SIZE){
         printf("file size is too long\n");
+        status = 1;
         goto cleanup;
     }
 
     // allocate memory for incoming file
     unsigned char *buffer = malloc(file_size);
     if (buffer == NULL){
-        perror("memory allocation error");
+        perror("memory allocation error\n");
+        status = 1;
         goto cleanup;
     }
 
 
     if(recv_all(client_fd, buffer, file_size) < 0){
-        perror("file transfer incomplete");
+        perror("file transfer incomplete\n");
         free(buffer);
+        status = 1;
         goto cleanup;
     }
 
 
-    printf("file received...\n");
-    //save the file
-    FILE *output = fopen("received_file_from_client.bin" , "wb");
+    unsigned char *encoded_data_of_processed_image = NULL;
+    size_t processed_image_size = 0;
 
-    if(output == NULL){
-        perror("fopen error");
-        free(buffer);
-        goto cleanup;
-    }
+    int res = convert_to_grayscale(
+        buffer,
+        (size_t)file_size,
+        &encoded_data_of_processed_image,
+        &processed_image_size
+    );
 
-    size_t write_to_file = fwrite(buffer , 1 , file_size , output);
-
-    fclose(output);
     free(buffer);
 
-    if(write_to_file != file_size){
-        printf("failed to write full file\n");
+
+    if(res != 0){
+        printf("image processing failed...\n");
+        status = 1;
         goto cleanup;
     }
 
-    printf("file saved...\n");
+    // checking response size fits our 4byte protocol header...
+    if(processed_image_size == 0 || processed_image_size > UINT32_MAX){
+        printf("invalid processed image size...\n");
+        free(encoded_data_of_processed_image);
+        status = 1;
+        goto cleanup;
+    }
 
 
+    // convert back to network bytes
+    uint32_t response_size = htonl((uint32_t)processed_image_size);
 
+
+    // 1. send processed image size
+    // 2. send processed image bytes
+
+    if(send_all(client_fd , &response_size , sizeof(response_size)) < 0){
+        printf("failed to send response header...\n");
+        free(encoded_data_of_processed_image);
+        status = 1;
+        goto cleanup;
+    }
+
+    if(send_all(client_fd , encoded_data_of_processed_image , processed_image_size) < 0){
+        printf("invalid processed image bytes...\n");
+        free(encoded_data_of_processed_image);
+        status = 1;
+        goto cleanup;
+    }
+
+    
+
+    // // save the returned the png buffer
+    // FILE *output = fopen("output/grayscale_prod_img.jpg" , "wb");
+
+    // if(output == NULL){
+    //     perror("failed to create output image...");
+    //     free(encoded_data_of_processed_image);
+    //     status = 1;
+    //     goto cleanup;
+    // }
+
+    // size_t bytes_written = fwrite(
+    //     encoded_data_of_processed_image , 1 , processed_image_size , output
+    // );
+
+    // fclose(output);
+    // free(encoded_data_of_processed_image);
+
+    // if (bytes_written != processed_image_size){
+    //     printf("failed to write complete output image...\n");
+    //     status = 1;
+    //     goto cleanup;
+    // }
+
+    // printf("processed and saved client's file...\n");
+
+
+    printf("processed image sent to client (%zu bytes)...\n" , processed_image_size);
+    free(encoded_data_of_processed_image);
+
+    status = 0;
     cleanup:
         close(client_fd);
         close(server_fd);
 
-    return 0;
+    return status;
 }
 
 

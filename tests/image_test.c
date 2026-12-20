@@ -45,13 +45,44 @@ int main(int argc , char *argv[]){
         return 1;
     }
 
+    unsigned char *encoded_data_of_processed_image = NULL;
+    size_t processed_image_size = 0;
+
     int res = convert_to_grayscale(
-        buffer , bytes_read , "output/gray_version.png"
+        buffer , bytes_read , &encoded_data_of_processed_image , &processed_image_size
     );
 
     free(buffer);
 
-    return res == 0 ? 0 : 1;
+    if(res != 0){
+        printf("image processing failed...\n");
+        return 1;
+    }
+
+    // save the returned png buffer
+    FILE *output = fopen("output/grayscale_prod_test_img.jpg" , "wb");
+
+    if(output == NULL){
+        perror("failed to create output image...");
+        free(encoded_data_of_processed_image);
+        return 1;
+    }
+
+    size_t bytes_written = fwrite(
+        encoded_data_of_processed_image , 1 , processed_image_size , output
+    );
+
+    fclose(output);
+    free(encoded_data_of_processed_image);
+
+    if (bytes_written != processed_image_size){
+        printf("failed to write complete output image...\n");
+        return 1;
+    }
+
+    printf("grayscale image saved...\n");
+
+    return 0;
 
 
     // compilation command : gcc -I. image.c tests/image_test.c -o tests/image_test -lm
